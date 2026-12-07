@@ -1,0 +1,6 @@
+# Binarios y archivos locales
+*.exe
+*.out
+tecniforze-store
+.vscode/
+.idea/
