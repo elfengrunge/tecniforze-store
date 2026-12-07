@@ -215,6 +215,23 @@ Los métodos que devuelven colecciones entregan **copias** (`Items()`, `Lineas()
 - La tarjeta se valida con el **algoritmo de Luhn** y solo se guardan los **últimos 4 dígitos** (principio de PCI DSS).
 - Cada pedido guarda un **historial** de cambios con fecha (trazabilidad).
 
+## Fuentes, posición y conclusiones
+
+**Fuentes consultadas y cómo se aplicaron (con criterio propio):**
+- *Effective Go* (The Go Authors): recomienda devolver `error` como último valor y no usar excepciones; se adoptó, pero se fue más allá de comparar textos de error: se crearon tipos propios (`ErrStockInsuficiente`, `ErrTransicionInvalida`) para que el menú pueda leer los datos del fallo con `errors.As`.
+- *Go Proverbs* (Rob Pike): "cuanto más grande la interfaz, más débil la abstracción". Por eso `MetodoPago` y `Notificador` tienen solo 2 métodos cada una, y no se creó una interfaz por cada struct (el docente también pidió no agregar interfaces "porque sí").
+- *OWASP Top 10* y *OWASP Input Validation Cheat Sheet*: toda entrada es no confiable; de ahí el paquete `validacion`. Se cuestionó la validación de correo de la biblioteca estándar (`net/mail` acepta `ana@correo`), y se agregó la regla del dominio completo.
+- *PCI DSS* (PCI Security Standards Council): no almacenar el número completo de tarjeta; se guardan solo los últimos 4 dígitos y se valida con el algoritmo de Luhn.
+- Clases de POO de Carlos Arévalo Torres (2026): structs con constructores, receptores puntero/valor, slices y maps justificados, interfaces con 2+ implementaciones.
+
+**Posición del autor:** en Go la POO no se hace con herencia sino con **composición e interfaces pequeñas**. Se eligió composición (`Tienda` contiene los módulos, los notificadores incrustan `bitacora`) en lugar de imitar la herencia de Java. **Límites reconocidos:** los datos viven en memoria (se pierden al cerrar), el cobro y los correos son simulados, no hay usuarios ni roles, y el `Gestor` no es seguro para uso concurrente todavía (se resolverá con `sync.Mutex` en la entrega final).
+
+**Conclusiones y logros (por prioridad):**
+1. **Integridad de los datos:** con campos privados y setters que validan, ningún objeto puede quedar en estado inválido (precio negativo, stock negativo, nombre "123").
+2. **Compras atómicas:** si el pago falla, el pedido se cancela y no se descuenta stock ni se consume número de factura.
+3. **Extensibilidad:** agregar un medio de pago nuevo (por ejemplo, PayPal) solo requiere un tipo con `Cobrar` y `Nombre`; no se toca la facturación.
+4. **Trazabilidad:** cada pedido guarda su historial de cambios, base para la auditoría que pide la ciberseguridad.
+
 ## De la etapa 1 a la etapa 2
 
 Las 33 funciones planificadas en el Autónomo 1 siguen existiendo, ahora como **métodos** de su estructura:
