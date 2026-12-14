@@ -1,20 +1,126 @@
 # Tecniforze Store
 
-Sistema de gestión de e-commerce para la venta de equipos copiadores Ricoh, suministros y repuestos.
-Proyecto de **Programación Orientada a Objetos** (UIDE, Ingeniería en Ciberseguridad, paralelo 1-CIB-3A), lenguaje **Go**.
+Sistema de gestión de e-commerce para la venta de equipos copiadores Ricoh, suministros y repuestos, expuesto como **servicios web REST con JSON** y como menú de consola.
 
-**Estado: Etapa 2 (Aprendizaje autónomo 2).** El sistema pasó de funciones sueltas con datos de ejemplo (etapa 1) a
-**estructuras con constructores y métodos**, con **encapsulación**, **manejo de errores** e **interfaces** usadas de forma polimórfica.
+| | |
+|---|---|
+| **Universidad** | Universidad Internacional del Ecuador (UIDE) – Ingeniería en Ciberseguridad |
+| **Asignatura** | Programación Orientada a Objetos – paralelo 1-CIB-3A |
+| **Docente** | Carlos Andrés Arévalo Torres |
+| **Autor (trabajo individual)** | César Andrés Chari Guamán |
+| **Entrega** | Proyecto final integrador (Evaluación en contacto con el docente) – 13 de diciembre de 2026 |
+| **Lenguaje** | Go 1.22+ (solo biblioteca estándar) |
+
+## Objetivo del programa
+
+Digitalizar la venta de una distribuidora pequeña de equipos Ricoh en Guayaquil (Grupo Tecniforze): que catálogo, inventario, clientes, pedidos y facturación estén en un solo sistema, con **datos que no pueden quedar inválidos**, **compras que no se quedan a medias** y un **servicio web seguro ante muchos clientes simultáneos** (no se vende dos veces el último repuesto). Es un tema acotado y real: la empresa existe y hoy lleva estos procesos en hojas de cálculo y WhatsApp.
 
 ## Cómo ejecutarlo
 
 ```bash
-go build ./...   # compila todos los paquetes
-go vet ./...     # revisión estática
-go run .         # abre el menú (carga productos, clientes y dos ventas de ejemplo)
+go build ./...          # compila todos los paquetes
+go vet ./...            # revisión estática
+go test ./...           # 5 pruebas con 40 casos (servicios web + concurrencia)
+go test -race ./...     # las mismas pruebas con el detector de carreras de Go
+go run .                # menú de consola (opción 9 inicia la API)
+go run . -web           # servicios web en http://localhost:8080/api
+bash docs/demo.sh       # (en otra terminal) recorrido guiado de los 14 servicios con curl
 ```
 
 Tarjeta de prueba (pasa la validación de Luhn): `4111 1111 1111 1111`.
+
+## Principales funcionalidades
+
+1. **Catálogo**: listar (con filtro por categoría), consultar, crear productos y cambiar precios con validación.
+2. **Inventario**: stock por producto, entradas de mercadería, alerta de productos bajo el mínimo.
+3. **Clientes**: registro con validación de cédula (10) o RUC (13) y correo; tipo persona/empresa.
+4. **Compra completa en una sola llamada**: valida stock, crea el pedido, cobra con **tarjeta, transferencia o efectivo** (polimorfismo), emite factura con IVA 15 % y descuenta inventario. Si el pago falla, nada queda a medias.
+5. **Pedidos**: estados `pendiente → pagado → enviado → entregado` con transiciones validadas, historial con fecha y avisos automáticos por correo y a bodega (polimorfismo con `Notificador`).
+6. **Cancelación**: si el pedido estaba pagado, devuelve el stock y anula la factura.
+7. **Reportes**: ventas del mes, productos más vendidos, clientes frecuentes.
+8. **Concurrencia segura**: cada solicitud HTTP corre en su goroutine; un `sync.Mutex` protege los datos.
+
+## Servicios web (Unidad 4)
+
+Todos reciben y devuelven **JSON** (`encoding/json`), con `Content-Type: application/json`. Los errores siempre tienen la forma `{"error": "...", "campo": "...", "codigo": 400}`.
+
+| # | Método y ruta | Qué hace | Éxito | Errores |
+|---|---|---|---|---|
+| 1 | `GET /api/salud` | Estado del servicio | 200 | – |
+| 2 | `GET /api/productos?categoria=` | Catálogo con stock, filtro opcional | 200 | 400 categoría inválida |
+| 3 | `GET /api/productos/{sku}` | Un producto con su stock | 200 | 404 |
+| 4 | `POST /api/productos` | Crea producto y stock inicial | 201 | 400 dato inválido, 409 sku duplicado |
+| 5 | `PUT /api/productos/{sku}/precio` | Cambia el precio (setter que valida) | 200 | 400, 404 |
+| 6 | `POST /api/inventario/{sku}/entradas` | Registra mercadería que llega | 200 | 400, 404 |
+| 7 | `GET /api/clientes` | Lista clientes | 200 | – |
+| 8 | `POST /api/clientes` | Registra cliente (cédula/RUC, correo) | 201 | 400, 409 duplicado |
+| 9 | `POST /api/pedidos` | **Compra completa**: pedido + cobro + factura + stock | 201 | 400, 402 pago rechazado, 404, 409 sin stock |
+| 10 | `GET /api/pedidos?estado=&cliente=` | Lista pedidos con filtros | 200 | 400 estado inválido |
+| 11 | `GET /api/pedidos/{numero}` | Pedido con líneas e historial | 200 | 400, 404 |
+| 12 | `PUT /api/pedidos/{numero}/estado` | Avanza el estado y notifica | 200 | 400, 404, 409 transición inválida |
+| 13 | `DELETE /api/pedidos/{numero}` | Cancela; devuelve stock y anula factura | 200 | 404, 409 ya enviado |
+| 14 | `GET /api/facturas` | Facturas emitidas (y anuladas) | 200 | – |
+| 15 | `GET /api/reportes/resumen` | Ventas del mes, top productos y clientes, bajo mínimo | 200 | – |
+
+Ejemplo de compra:
+
+```bash
+curl -X POST localhost:8080/api/pedidos -d '{
+  "cliente": "0912345678",
+  "items": [{"sku": "SU-010", "cantidad": 2}],
+  "pago": {"tipo": "transferencia", "banco": "Banco Guayaquil", "referencia": "778899"}
+}'
+```
+
+Respuesta (resumida): `{"pedido": {"numero": 1003, "estado": "pagado", ...}, "factura": {"numero": "001-001-000000003", "subtotal": 125, "iva": 18.75, "total": 143.75}, "metodo_pago": "Transferencia Banco Guayaquil"}`.
+
+### Decisiones de diseño de la API
+- **Paquete `api` separado:** solo traduce HTTP ⇄ objetos. Las reglas siguen en `tienda` y en cada módulo, así el menú y la API usan la misma lógica (no se duplicó nada).
+- **`api.Servidor` es un struct con métodos** (cada servicio es un método), no funciones sueltas. Implementa la interfaz `http.Handler` (`ServeHTTP`), por eso `http.ListenAndServe` lo acepta: polimorfismo de la biblioteca estándar.
+- **DTO con etiquetas `json`** (`api/dto.go`): las entidades tienen campos privados y `encoding/json` no los ve. En lugar de romper la encapsulación, cada entidad se copia a un DTO de solo lectura.
+- **Enrutador de Go 1.22** (`"POST /api/pedidos"`, `{sku}` con `r.PathValue`): sin paquetes de terceros; un método no registrado responde 405 automáticamente.
+- **Errores → códigos HTTP en un solo método** (`Servidor.fallar`) con `errors.Is`/`errors.As`: 400 dato inválido, 402 pago rechazado, 404 no existe, 409 conflicto (stock, estado, duplicado).
+- **Seguridad de entrada:** `DisallowUnknownFields` rechaza campos inesperados, `MaxBytesReader` limita el cuerpo a 1 MB y toda la validación de negocio (cédula, correo, precio, Luhn) se reutiliza.
+- **La compra va en una sola solicitud** (`Tienda.ComprarDirecto`): en HTTP cada solicitud es independiente; armar un carrito compartido entre clientes sería inseguro.
+
+## Concurrencia (Unidad 4)
+
+`net/http` atiende **cada solicitud en su propia goroutine**. Sin protección, dos compras simultáneas del último repuesto leerían "stock = 1" y venderían dos veces; además, Go detiene el programa si dos goroutines escriben un `map` a la vez.
+
+- `api.Servidor` tiene un **`sync.Mutex`**. Cada servicio hace `s.mu.Lock()` y `defer s.mu.Unlock()` alrededor de la parte que toca la tienda (sección crítica). El `defer` garantiza que se libere aunque haya un `return` por error.
+- **Un solo candado y no uno por módulo:** una compra toca catálogo, inventario, pedidos y facturas a la vez; con varios candados podría haber interbloqueo (deadlock). Las operaciones duran microsegundos, así que la espera es imperceptible.
+- La lectura del JSON y la validación se hacen **antes** de tomar el candado, para que la sección crítica sea lo más corta posible.
+- **Evidencia:** la prueba `TestComprasConcurrentesNoSobrevenden` lanza 50 goroutines (con `sync.WaitGroup`) que compran a la vez 1 unidad de un repuesto con stock 2: siempre hay exactamente 2 ventas (201) y 48 rechazos (409), y `go test -race` no detecta carreras. El paso 18 de `docs/demo.sh` repite el experimento con 30 `curl` en paralelo.
+
+## Pruebas (Unidad 4)
+
+`api/servidor_test.go` usa `testing` y `net/http/httptest` (se llama al servidor en memoria, sin abrir puertos):
+
+| Prueba | Qué comprueba |
+|---|---|
+| `TestServiciosCodigosHTTP` | 36 casos en tabla: cada servicio con su caso de éxito y sus errores (JSON mal formado, campo desconocido, precio negativo, cliente duplicado, sin stock, pago rechazado, transición inválida, 405…) |
+| `TestCompraCompletaJSON` | Compra con tarjeta: estado pagado, total con IVA, stock descontado; al cancelar el stock vuelve |
+| `TestCompraFallidaNoContamina` | Un pago rechazado no deja productos en el carrito para la siguiente compra |
+| `TestComprasConcurrentesNoSobrevenden` | 50 compras simultáneas: no se vende más de lo que hay |
+| `TestLecturasYEscriturasEnParalelo` | Lecturas y escrituras mezcladas en paralelo sin carreras (`-race`) |
+
+## Integración de las 4 unidades
+
+| Unidad | Temas | Dónde está en el código |
+|---|---|---|
+| 1 | Paquetes, funciones, tipos, módulo Go | 11 paquetes con responsabilidad única (`catalogo`, `inventario`, …, `api`); `go.mod` |
+| 2 | Structs, métodos, receptores, slices, maps | Entidades con constructores; receptores valor (lectura) vs. puntero (cambio); maps para búsqueda por clave, slices donde importa el orden (ver tabla más abajo) |
+| 3 | Encapsulación, errores, interfaces | Campos privados + setters que validan; errores centinela y personalizados (`errors.Is/As`, `%w`); `MetodoPago` (3 impl.) y `Notificador` (2 impl.) usadas polimórficamente |
+| 4 | Servicios web, JSON, concurrencia, pruebas | Paquete `api` con 15 servicios REST, DTO JSON, `sync.Mutex`, goroutines y `WaitGroup` en pruebas, `httptest` |
+
+## Cronograma del proyecto (semanas 1 a 8)
+
+| Semana | Unidad / tema | Avance del proyecto |
+|---|---|---|
+| S1–S2 | U1: Temas 1 y 2 | Autónomo 1: selección del sistema (e-commerce Ricoh), objetivo, 7 paquetes y 33 funciones planificadas |
+| S3–S4 | U2: Temas 3 y 4 | Structs, métodos, slices y maps; las funciones pasan a métodos |
+| S5–S6 | U3: Temas 5 y 6 | Autónomo 2: encapsulación, manejo de errores, interfaces y polimorfismo, menú de consola |
+| S7–S8 | U4: Temas 7 y 8 | Entrega final: servicios web JSON, concurrencia con `sync.Mutex`, pruebas automatizadas, presentación y video |
 
 ## Estructura
 
@@ -28,15 +134,28 @@ Tarjeta de prueba (pasa la validación de Luhn): `4111 1111 1111 1111`.
 | `facturacion` | Cobro, IVA 15 % y facturas (simulación, sin SRI) | `Factura`, `Facturador`, interfaz `MetodoPago` (`Tarjeta`, `Transferencia`, `Efectivo`) |
 | `reportes` | Ventas del mes, más vendidos, clientes frecuentes | `Generador` |
 | `validacion` *(nuevo)* | Reglas de entrada comunes y error `ErrorCampo` | `ErrorCampo` |
-| `tienda` *(nuevo)* | Une los módulos y coordina la compra | `Tienda` |
+| `tienda` | Une los módulos y coordina la compra | `Tienda`, `LineaCompra` |
+| `api` *(entrega final)* | Servicios web REST con JSON y concurrencia | `Servidor` (con `sync.Mutex`), DTO `*JSON`, `Solicitud*` |
 
-`main.go` solo tiene el menú: lee datos, llama a la `Tienda` y muestra resultados o errores.
+`main.go` solo arranca el programa: `-web` inicia la API; sin opciones muestra el menú.
 
 ## Diagrama de clases
 
 ```mermaid
 classDiagram
     direction LR
+    class Servidor {
+        -mu sync.Mutex
+        -tienda Tienda
+        -rutas ServeMux
+        +ServeHTTP(w, r)
+        -crearPedido(w, r)
+        -fallar(w, error)
+    }
+    class Handler {
+        <<interface http>>
+        +ServeHTTP(w, r)
+    }
     class Tienda {
         -catalogo Catalogo
         -inventario Inventario
@@ -141,6 +260,8 @@ classDiagram
         +AnularFactura(numero) error
     }
 
+    Handler <|.. Servidor
+    Servidor --> Tienda : protege con Mutex
     Tienda *-- Catalogo
     Tienda *-- Inventario
     Tienda *-- Directorio
@@ -224,7 +345,7 @@ Los métodos que devuelven colecciones entregan **copias** (`Items()`, `Lineas()
 - *PCI DSS* (PCI Security Standards Council): no almacenar el número completo de tarjeta; se guardan solo los últimos 4 dígitos y se valida con el algoritmo de Luhn.
 - Clases de POO de Carlos Arévalo Torres (2026): structs con constructores, receptores puntero/valor, slices y maps justificados, interfaces con 2+ implementaciones.
 
-**Posición del autor:** en Go la POO no se hace con herencia sino con **composición e interfaces pequeñas**. Se eligió composición (`Tienda` contiene los módulos, los notificadores incrustan `bitacora`) en lugar de imitar la herencia de Java. **Límites reconocidos:** los datos viven en memoria (se pierden al cerrar), el cobro y los correos son simulados, no hay usuarios ni roles, y el `Gestor` no es seguro para uso concurrente todavía (se resolverá con `sync.Mutex` en la entrega final).
+**Posición del autor:** en Go la POO no se hace con herencia sino con **composición e interfaces pequeñas**. Se eligió composición (`Tienda` contiene los módulos, los notificadores incrustan `bitacora`) en lugar de imitar la herencia de Java. **Límites reconocidos:** los datos viven en memoria (se pierden al cerrar), el cobro y los correos son simulados, no hay usuarios ni roles, y la concurrencia se resolvió con un único `sync.Mutex` en la API (ver "Limitaciones e implicaciones").
 
 **Conclusiones y logros (por prioridad):**
 1. **Integridad de los datos:** con campos privados y setters que validan, ningún objeto puede quedar en estado inválido (precio negativo, stock negativo, nombre "123").
@@ -248,10 +369,22 @@ Las 33 funciones planificadas en el Autónomo 1 siguen existiendo, ahora como **
 | `facturacion.GenerarFactura(n, subtotal)` | `(*Facturador).GenerarFactura(n, subtotal, MetodoPago)` |
 | `reportes.VentasDelMes(...)` *(devolvía 0)* | `(*Generador).VentasDelMes` → suma facturas vigentes |
 
-**Pendiente para la entrega final:** servicios web (API HTTP), concurrencia (`sync.Mutex`) y pruebas automatizadas.
+**Entrega final:** lo pendiente (servicios web, concurrencia con `sync.Mutex` y pruebas automatizadas) quedó implementado en el paquete `api`.
+
+## Limitaciones e implicaciones
+
+| Limitación | Implicación | Mejora propuesta |
+|---|---|---|
+| Datos en memoria | Al reiniciar se pierde todo | Base de datos (PostgreSQL) detrás de las mismas estructuras |
+| Un solo `sync.Mutex` | Las lecturas también esperan; con miles de usuarios sería un cuello de botella | `sync.RWMutex` (lecturas en paralelo) o un candado por módulo con orden fijo |
+| Sin autenticación | Cualquiera puede crear productos o cancelar pedidos | Tokens JWT y roles (vendedor, bodega, cliente), HTTPS |
+| Pago y correo simulados | No hay cobro real ni facturación electrónica del SRI | Integrar pasarela de pago y el web service del SRI |
+| Sin límite de solicitudes | Vulnerable a abuso (fuerza bruta, DoS) | *Rate limiting* y registro de auditoría |
+
+**Implicación para la carrera:** el mismo error que en una tienda vende dos veces un repuesto, en un banco duplica una transferencia. Las condiciones de carrera son una clase de vulnerabilidad (CWE-362) y la validación de entradas es la primera defensa de OWASP: la POO bien aplicada es también seguridad.
 
 ## Paquetes utilizados
-Solo la biblioteca estándar de Go: `fmt`, `errors`, `strings`, `strconv`, `bufio`, `os`, `sort`, `time`, `math`, `net/mail`. No se usan paquetes de terceros.
+Solo la biblioteca estándar de Go: `fmt`, `errors`, `strings`, `strconv`, `bufio`, `os`, `sort`, `time`, `math`, `net/mail`, `flag`, `log`, `net/http`, `encoding/json`, `sync`, `testing`, `net/http/httptest`. No se usan paquetes de terceros (decisión: menos dependencias = menos superficie de ataque en la cadena de suministro).
 
 ## Autor
 César Andrés Chari Guamán – Universidad Internacional del Ecuador, paralelo 1-CIB-3A.
