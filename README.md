@@ -29,6 +29,11 @@ bash docs/demo.sh       # (en otra terminal) recorrido guiado de los 14 servicio
 
 Tarjeta de prueba (pasa la validación de Luhn): `4111 1111 1111 1111`.
 
+## Presentación y video
+
+- Presentación: [`docs/Presentacion_Final_POO_Tecniforze_Chari.pdf`](docs/Presentacion_Final_POO_Tecniforze_Chari.pdf) (también en `.pptx`): introducción y criterio de selección, aplicaciones prácticas, **visualización del futuro (Tecniforze 2030)**, limitaciones y conclusión reflexiva.
+- Guion del video demostrativo: [`docs/guion-video.md`](docs/guion-video.md).
+
 ## Principales funcionalidades
 
 1. **Catálogo**: listar (con filtro por categoría), consultar, crear productos y cambiar precios con validación.
