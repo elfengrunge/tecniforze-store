@@ -172,3 +172,33 @@ func (t *Tienda) CancelarPedido(numero int) error {
 	}
 	return nil
 }
+
+// LineaCompra es un producto y su cantidad dentro de una compra directa.
+type LineaCompra struct {
+	SKU      string
+	Cantidad int
+}
+
+// ComprarDirecto hace en un solo paso lo que el menú hace en varios: llena el
+// carrito con las líneas recibidas y confirma la compra.
+//
+// Por qué existe (entrega final): en el servicio web cada solicitud HTTP es
+// independiente, así que el cliente no "arma" el carrito poco a poco; manda
+// todo junto. El carrito se vacía antes y, si algo falla, también después,
+// para que una compra rechazada no deje productos para la siguiente.
+// ATENCIÓN: no es seguro para concurrencia por sí solo; quien lo llame desde
+// varias goroutines debe protegerlo con un candado (lo hace api.Servidor).
+func (t *Tienda) ComprarDirecto(idCliente string, lineas []LineaCompra, metodo facturacion.MetodoPago) (*pedidos.Pedido, *facturacion.Factura, error) {
+	t.carrito.VaciarCarrito()
+	for _, l := range lineas {
+		if err := t.AgregarAlCarrito(l.SKU, l.Cantidad); err != nil {
+			t.carrito.VaciarCarrito()
+			return nil, nil, err
+		}
+	}
+	p, f, err := t.ConfirmarCompra(idCliente, metodo)
+	if err != nil {
+		t.carrito.VaciarCarrito()
+	}
+	return p, f, err
+}

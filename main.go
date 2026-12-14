@@ -1,21 +1,27 @@
 // Tecniforze Store: sistema de gestión de e-commerce de equipos copiadores
 // Ricoh, suministros y repuestos.
 //
-// Etapa 2 (Aprendizaje autónomo 2): el sistema pasa de funciones sueltas a
-// estructuras con métodos (POO), con encapsulación, manejo de errores e
-// interfaces. Este archivo solo maneja el menú: lee lo que escribe el usuario,
-// llama a la Tienda y muestra resultados o errores.
+// Entrega final: el sistema tiene dos interfaces de uso sobre la MISMA lógica:
+//   - go run .        -> menú de consola (unidades 1 a 3)
+//   - go run . -web   -> servicios web REST con JSON en :8080 (unidad 4)
+//
+// Este archivo solo maneja el arranque y el menú: lee lo que escribe el
+// usuario, llama a la Tienda y muestra resultados o errores.
 package main
 
 import (
 	"bufio"
 	"errors"
+	"flag"
 	"fmt"
+	"log"
+	"net/http"
 	"os"
 	"strconv"
 	"strings"
 	"time"
 
+	"tecniforze-store/api"
 	"tecniforze-store/catalogo"
 	"tecniforze-store/facturacion"
 	"tecniforze-store/inventario"
@@ -28,11 +34,19 @@ import (
 var lector = bufio.NewReader(os.Stdin)
 
 func main() {
+	modoWeb := flag.Bool("web", false, "iniciar los servicios web en lugar del menú")
+	puerto := flag.String("puerto", "8080", "puerto del servicio web")
+	flag.Parse()
+
 	t, err := tienda.NuevaDemo()
 	if err != nil {
 		// Si los datos de ejemplo no pasan las validaciones, no tiene sentido seguir.
 		fmt.Println("No se pudo iniciar la tienda:", err)
 		os.Exit(1)
+	}
+	if *modoWeb {
+		iniciarWeb(t, *puerto)
+		return
 	}
 
 	for {
@@ -45,6 +59,7 @@ func main() {
 		fmt.Println("6. Facturación")
 		fmt.Println("7. Reportes")
 		fmt.Println("8. Avisos enviados (correo y bodega)")
+		fmt.Println("9. Iniciar servicios web (API JSON)")
 		fmt.Println("0. Salir")
 
 		switch leer("Elija una opción: ") {
@@ -64,6 +79,9 @@ func main() {
 			menuReportes(t)
 		case "8":
 			mostrarAvisos(t)
+		case "9":
+			iniciarWeb(t, "8080")
+			return
 		case "0":
 			fmt.Println("Hasta luego.")
 			return
@@ -71,6 +89,14 @@ func main() {
 			fmt.Println("Opción no válida, intente de nuevo.")
 		}
 	}
+}
+
+// iniciarWeb publica la tienda como API REST. http.ListenAndServe recibe el
+// api.Servidor como http.Handler (interfaz) y atiende cada solicitud en una
+// goroutine distinta; el Mutex dentro de api.Servidor protege los datos.
+func iniciarWeb(t *tienda.Tienda, puerto string) {
+	fmt.Printf("Tecniforze Store API escuchando en http://localhost:%s/api (Ctrl+C para salir)\n", puerto)
+	log.Fatal(http.ListenAndServe(":"+puerto, api.NuevoServidor(t)))
 }
 
 // ---------------------------------------------------------------------------
